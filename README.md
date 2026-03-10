@@ -1,118 +1,133 @@
-# Real-Time Video Colorization (PyTorch + OpenCV)
+# Real-Time Video Colorization (PyTorch + OpenCV + Gradio)
 
 ![Python](https://img.shields.io/badge/Python-3.11-blue)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.5.1-red)
 ![OpenCV](https://img.shields.io/badge/OpenCV-4.10-green)
 ![CUDA](https://img.shields.io/badge/CUDA-12.1-success)
+![Gradio](https://img.shields.io/badge/Gradio-5.23.3-orange)
 
-## Project Description
-This project colorizes grayscale luminance from live webcam/video frames in real time using Richard Zhang's pretrained models (`eccv16` or `siggraph17`) from the `colorizers` package.
+## Project Status
+This project provides two working interfaces over the same colorization core:
+- **CLI realtime app** (`main.py`) with threaded capture/inference/display.
+- **Web app** (`gradio_app.py`) with `Video File` and `Realtime Webcam` modes.
 
-Pipeline per frame:
-1. Convert frame to LAB and extract `L` channel.
-2. Run PyTorch model to predict `A/B` channels.
-3. Reconstruct full LAB image and convert back to color.
-4. Display result with FPS overlay.
+Current capabilities:
+- Richard Zhang pretrained models (`eccv16`, `siggraph17`) via bundled `colorizers` source.
+- CUDA-first inference with automatic CPU fallback on OOM.
+- Temporal smoothing (`--temporal-alpha`) to reduce flicker.
+- Split-screen grayscale vs colorized output.
+- Quasi-realtime file processing mode in Gradio with live preview.
 
 ## Demo
 GIF placeholder: `docs/demo.gif`
 
-## Features
-- Webcam or file input via `--source`
-- CUDA inference when available, CPU fallback otherwise
-- Automatic CUDA out-of-memory fallback to CPU
-- Three-thread pipeline:
-  - Capture thread
-  - Inference thread
-  - Display thread
-- Split-screen output (left grayscale, right colorized)
-- Keyboard controls:
-  - `q`: quit
-  - `g`: toggle grayscale vs colorized
-  - `s`: toggle split screen on/off
-  - `r`: start/stop recording (when `--save` is enabled)
-  - `f`: cycle file playback speed (`1.0x -> 1.5x -> 2.0x -> 3.0x -> 4.0x`)
-- Robust handling for invalid source and dropped frames
+## Architecture
+```mermaid
+flowchart LR
+  A[Input Source\nWebcam or Video File] --> B[Preprocess\nBGR -> LAB, extract L]
+  B --> C[PyTorch Model\nECCV16 or SIGGRAPH17]
+  C --> D[Postprocess\nPred AB + L -> BGR]
+  D --> E[Temporal Smoothing\nEMA blend]
+  E --> F[Output\nDisplay / Save / Stream]
+```
 
-## Tech Stack
-- Python 3.11
-- PyTorch + Torchvision (CUDA 12.1 wheels)
-- OpenCV
-- Bundled Richard Zhang `colorizers` source (vendored from GitHub)
-- scikit-image (LAB reconstruction)
+### CLI Threading Model
+```mermaid
+flowchart LR
+  C1[Capture Thread] --> Q1[(capture_queue)]
+  Q1 --> I1[Inference Thread]
+  I1 --> Q2[(display_queue)]
+  Q2 --> D1[Display Thread]
+  D1 --> O1[Window + Optional Recording]
+```
+
+### Gradio Modes
+```mermaid
+flowchart TD
+  U[Browser UI] --> M{Mode}
+  M -->|Video File| F1[Batch or Quasi-Realtime File Processor]
+  M -->|Realtime Webcam| W1[Frame Stream Processor]
+  F1 --> V1[Colorized Output Video]
+  F1 --> P1[Stats + Quasi Preview]
+  W1 --> V2[Realtime Colorized Frames]
+```
 
 ## Installation (Windows, Python 3.11)
 1. Create and activate virtual environment:
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python --version  # should print Python 3.11.x
+python --version
 ```
 
-2. Install PyTorch for CUDA 12.1 (required command):
+2. Install PyTorch CUDA 12.1 build:
 ```powershell
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
 ```
 
-If you see `No matching distribution found for torch`, your venv is likely using a different Python version (for example Python 3.14). Recreate the venv with `py -3.11` as shown above.
-
-3. Install remaining pinned dependencies:
+3. Install remaining dependencies:
 ```powershell
 pip install -r requirements.txt
 ```
 
-Note: `colorizers` is included directly in this repository under `colorizers/` because it is not reliably available as a pip package for this setup.
-
-4. Confirm CUDA is visible (optional):
+4. Optional checks:
 ```powershell
-python -c "import torch; print(torch.cuda.is_available())"
+python -c "import torch; print('cuda:', torch.cuda.is_available())"
+python -c "import gradio, cv2, numpy; print('deps-ok')"
 ```
 
 ## Usage
-### Webcam (default source=0)
+
+### CLI Realtime
 ```powershell
-python main.py
+python main.py --source 0 --model eccv16 --resolution 256 --temporal-alpha 0.35
 ```
 
-### Webcam with SIGGRAPH17
+### CLI Video File
 ```powershell
-python main.py --source 0 --model siggraph17 --resolution 256
+python main.py --source "samples/input.mp4" --model siggraph17 --resolution 256 --temporal-alpha 0.25
 ```
 
-### Reduce flicker with temporal smoothing
-```powershell
-python main.py --source "samples/input.mp4" --model siggraph17 --temporal-alpha 0.25
-```
-
-### Video file input
-```powershell
-python main.py --source "samples/input.mp4" --model eccv16
-```
-
-### Save output video
+### CLI Save Output
 ```powershell
 python main.py --source 0 --save --output output.mp4
 ```
 
-### CLI help
+### Gradio Web App
 ```powershell
-python main.py --help
+python gradio_app.py
 ```
+Open: `http://127.0.0.1:7860`
+
+## Gradio Guide
+
+### Video File tab
+- Input: upload video file.
+- Options: model, resolution, temporal alpha, split-screen.
+- `Quasi Realtime File Playback`:
+  - ON: live preview and incremental stats while processing.
+  - OFF: full batch processing then final output.
+- `Quasi Playback Speed`: pacing multiplier for preview updates.
+
+### Realtime Webcam tab
+- Browser webcam stream is colorized frame-by-frame.
+- Uses same model options and temporal smoothing.
+- `Reset Stream State` clears temporal/FPS history.
 
 ## CLI Arguments
-- `--source` webcam index or video file path (default: `0`)
-- `--resolution` resize longest side before inference (default: `256`)
-- `--save` enable output recording
-- `--output` output file path (default: `output.mp4`)
-- `--model` `eccv16` or `siggraph17` (default: `eccv16`)
-- `--temporal-alpha` temporal smoothing factor in `[0,1]` (default: `0.35`)
-  - Lower values reduce flicker more but add more trailing/ghosting.
-  - `1.0` disables temporal smoothing.
+- `--source`: webcam index or video file path (default `0`)
+- `--resolution`: longest-side resize before inference (default `256`)
+- `--save`: enable recording
+- `--output`: output file path (default `output.mp4`)
+- `--model`: `eccv16` or `siggraph17` (default `eccv16`)
+- `--temporal-alpha`: `[0,1]` smoothing factor (default `0.35`)
+  - Lower = smoother but can ghost
+  - `1.0` = smoothing disabled
 
-## Performance Benchmarks (GTX 1650 Super 4GB)
-Run benchmark script:
+## Performance Benchmark
+Run:
 ```powershell
-python scripts/benchmark.py --model eccv16 --resolution 256 --frames 100
+python benchmark.py --model eccv16 --resolution 256 --frames 100
 ```
 
 | Model | Device | Resolution | FPS |
@@ -126,8 +141,11 @@ python scripts/benchmark.py --model eccv16 --resolution 256 --frames 100
 ```text
 video-colorization/
 |-- main.py
+|-- gradio_app.py
+|-- benchmark.py
 |-- requirements.txt
 |-- README.md
+|-- colorizers/
 |-- scripts/
 |   `-- benchmark.py
 `-- src/
@@ -135,15 +153,14 @@ video-colorization/
     |-- app.py
     |-- state.py
     |-- model_wrapper.py
+    |-- video_processor.py
     |-- capture_worker.py
     |-- inference_worker.py
     `-- display_worker.py
 ```
 
-## Notes
-- On first run, `colorizers` may download model weights automatically.
-- `eccv16` is usually faster; `siggraph17` may produce richer colors.
-- For best real-time performance on 4GB VRAM, keep `--resolution` at `256`.
-- Video file sources are paced at real-time (`1.0x`) by default; press `f` to speed up playback.
-- Webcam mode is unchanged and always runs as live input.
-- Vendored source origin: https://github.com/richzhang/colorization (folder: `colorizers/`).
+## Known Notes
+- First run may download model weights from upstream URLs used in `colorizers`.
+- If Gradio output playback fails in browser, the processor falls back to ffmpeg H.264 transcode.
+- Console `manifest.json` 404s can appear from browser extensions and are usually unrelated to app logic.
+- Vendored `colorizers` source origin: https://github.com/richzhang/colorization
