@@ -1,0 +1,28 @@
+# Python cache and bytecode
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environment
+.venv/
+venv/
+env/
+.venv311/
+
+# Build and tooling outputs
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# IDE / OS noise
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Runtime outputs
+output.mp4
+outputs/
+logs/
